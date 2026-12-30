@@ -293,7 +293,18 @@ function devViewer(): Identity {
   if (typeof process === "undefined") {
     return { verified: false, reason: "missing_header" };
   }
-  if (trimmed(process.env.CURSOR_APP_ID) !== "" || trimmed(process.env.VERCEL) !== "") {
+  // Grok Build sets CURSOR_APP_ID. That path stays the signed identity header,
+  // even if VERCEL or OWNER_MODE is also present.
+  if (trimmed(process.env.CURSOR_APP_ID) !== "") {
+    return { verified: false, reason: "missing_header" };
+  }
+  // Vercel sets VERCEL. A single-owner deploy returns the fixed owner only when
+  // OWNER_MODE=single. Vercel Authentication must gate the deployment; this
+  // helper does not re-check that edge session.
+  if (trimmed(process.env.VERCEL) !== "") {
+    if (trimmed(process.env.OWNER_MODE) === "single") {
+      return ownerViewer();
+    }
     return { verified: false, reason: "missing_header" };
   }
   const value: unknown = DEV_VIEWER;
@@ -352,6 +363,42 @@ function devViewer(): Identity {
     return { ...base, appVisibility: "team", teamId, teamRole };
   }
   return { verified: false, reason: "dev_viewer_invalid" };
+}
+
+/** Fixed owner for a Vercel deploy with OWNER_MODE=single. Not a Grok-verified viewer. */
+function ownerViewer(): VerifiedIdentity {
+  const now = Date.now();
+  const sub = "user:owner";
+  const name = "Jah";
+  const claims: IdentityClaims = {
+    iss: "vercel:owner",
+    sub,
+    iat: Math.floor(now / 1000),
+    exp: Math.floor((now + DEV_VIEWER_TTL_MS) / 1000),
+    email: "",
+    email_verified: false,
+    name,
+    idp: { provider: "cursor", sub: "owner" },
+    kind: "person",
+    ver: IDENTITY_VERSION,
+    app_visibility: "private",
+  };
+  return {
+    verified: true,
+    simulated: true,
+    token: "",
+    sub,
+    kind: "person",
+    userId: 0,
+    email: "",
+    emailVerified: false,
+    name,
+    idp: { provider: "cursor", sub: "owner" },
+    stage: "production",
+    expiresAt: new Date(now + DEV_VIEWER_TTL_MS),
+    claims,
+    appVisibility: "private",
+  };
 }
 
 /** The identity header's value wherever the request keeps its headers; undefined when there is none or the input is not a request. */
