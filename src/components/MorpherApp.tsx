@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { APPLICATION_STAGES, isApplicationStage, stageLabel, stageTagClass, type ApplicationStage } from "@/lib/stages";
+import { Button, Card, Field, Input, KpiTile, Notice, SectionHead, Select, StatusDot, Tabs, Tag, Textarea } from "@/components/ui";
 
 type CriticResult = {
   approved: boolean;
@@ -106,6 +107,10 @@ function highlightNeeds(text: string) {
   );
 }
 
+function branchStage(branch: BranchView): ApplicationStage {
+  return isApplicationStage(branch.application_stage) ? branch.application_stage : "saved";
+}
+
 function BranchDag({
   branches,
   activeId,
@@ -136,22 +141,27 @@ function BranchDag({
         return (
           <path
             key={`e-${n.id}`}
+            className="dag-edge"
             d={`M ${parent.x + 10} ${parent.y} C ${parent.x + 70} ${parent.y}, ${n.x - 40} ${n.y}, ${n.x} ${n.y}`}
             fill="none"
-            stroke="#8d8d8d"
             strokeWidth="1.5"
           />
         );
       })}
       {nodes.map((n) => (
         <g key={n.id} onClick={() => onSelect(n.id)} style={{ cursor: "pointer" }}>
-          <circle cx={n.x} cy={n.y} r="8" fill={n.id === activeId ? "#0f62fe" : n.kind === "master" ? "#161616" : "#ffffff"} stroke="#0f62fe" />
-          <text x={n.x + 16} y={n.y + 4} fontFamily="IBM Plex Mono, monospace" fontSize="11" fill="#161616">
+          <circle
+            cx={n.x}
+            cy={n.y}
+            r="8"
+            className={`dag-node ${n.id === activeId ? "is-active" : ""} ${n.kind === "master" ? "is-master" : ""}`}
+          />
+          <text className="dag-label" x={n.x + 16} y={n.y + 4} fontFamily="IBM Plex Mono, monospace" fontSize="11">
             {n.name.length > 36 ? `${n.name.slice(0, 34)}…` : n.name}
           </text>
           {n.kind !== "master" && (
-            <text x={n.x + 16} y={n.y + 16} fontFamily="IBM Plex Sans, sans-serif" fontSize="10" fill="#0f62fe">
-              {stageLabel(isApplicationStage(n.application_stage) ? n.application_stage : "saved")}
+            <text className="dag-stage" x={n.x + 16} y={n.y + 16} fontFamily="Plus Jakarta Sans, sans-serif" fontSize="10">
+              {stageLabel(branchStage(n))}
             </text>
           )}
         </g>
@@ -439,11 +449,14 @@ export function MorpherApp() {
     );
   }
 
+  const storageLabel =
+    state.storageMode === "neon" ? "Neon Postgres" : state.storageMode === "postgres" ? "Postgres" : "in-memory fallback";
+
   return (
     <div className="page-grid">
       <header className="masthead">
         <div className="masthead-copy">
-          <span className="label">Versioned resume workbench // master + JD branches</span>
+          <span className="label">Versioned resume workbench</span>
           <h1 className="headline">
             Resume <strong>Morpher</strong>
           </h1>
@@ -451,70 +464,59 @@ export function MorpherApp() {
             Keep one master resume, fork a branch for a posting or a general role, inspect every line change, and export a
             single-column file. Facts stay inside the master and the confirmed-numbers list.
           </p>
-          <p className="viewer-chip">
-            Signed in as {state.viewer.name || "viewer"}
-            {state.viewer.simulated ? " (local simulated viewer)" : ""}. Gemini writer: {state.llmAvailable ? "ready" : "off until GEMINI_API_KEY is set"}.
-            Storage: {state.storageMode === "neon" ? "Neon Postgres" : state.storageMode === "postgres" ? "Postgres" : "in-memory fallback until the Neon URL is set"}.
-          </p>
+          <div className="meta-dots">
+            <StatusDot tone={state.viewer.simulated ? "off" : "ready"} label={`Signed in as ${state.viewer.name || "viewer"}`} />
+            <StatusDot tone={state.llmAvailable ? "ready" : "off"} label={state.llmAvailable ? "Gemini writer ready" : "Gemini writer off"} />
+            <StatusDot tone={state.storageMode === "fallback" ? "off" : "ready"} label={storageLabel} />
+          </div>
         </div>
         <div className="masthead-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => setMasterOpen((v) => !v)}>
+          <Button variant="secondary" onClick={() => setMasterOpen((v) => !v)}>
             Edit master
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setForkOpen((v) => !v)}>
+          </Button>
+          <Button variant="primary" onClick={() => setForkOpen((v) => !v)}>
             Fork general role
-          </button>
+          </Button>
         </div>
       </header>
 
-      <div className={`notice ${error ? "is-error" : ""}`} role="status">
-        <span>{error ?? notice}</span>
-        <button type="button" className="btn btn-ghost btn-compact" onClick={() => setError(null)}>
-          Dismiss
-        </button>
-      </div>
+      <Notice tone={error ? "error" : "default"} onDismiss={() => setError(null)}>
+        {error ?? notice}
+      </Notice>
 
       {masterOpen && (
         <section className="master-drawer is-open">
-          <div className="section-head">
-            <h2 className="section-title">Master resume (Markdown)</h2>
-            <button type="button" className="btn btn-ghost btn-compact" onClick={() => setMasterOpen(false)}>
-              Close
-            </button>
-          </div>
-          <textarea className="textarea" style={{ minHeight: 280 }} value={masterDraft} onChange={(e) => setMasterDraft(e.target.value)} />
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={saveMaster}>
+          <SectionHead
+            title="Master resume (Markdown)"
+            actions={
+              <Button variant="ghost" compact onClick={() => setMasterOpen(false)}>
+                Close
+              </Button>
+            }
+          />
+          <Textarea resume style={{ minHeight: 280 }} value={masterDraft} onChange={(e) => setMasterDraft(e.target.value)} />
+          <Button variant="primary" disabled={busy} onClick={saveMaster}>
             Commit master
-          </button>
+          </Button>
         </section>
       )}
 
       {forkOpen && (
         <section className="fork-panel is-open">
-          <div className="section-head">
-            <h2 className="section-title">Fork a general-role branch</h2>
-          </div>
+          <SectionHead title="Fork a general-role branch" />
           <div className="field-row">
-            <div className="field-group">
-              <label className="label" htmlFor="fork-role">
-                Role slug
-              </label>
-              <input id="fork-role" className="input mono" value={forkRole} onChange={(e) => setForkRole(e.target.value)} />
-            </div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={forkRoleBranch}>
+            <Field label="Role slug" htmlFor="fork-role">
+              <Input id="fork-role" compact mono value={forkRole} onChange={(e) => setForkRole(e.target.value)} />
+            </Field>
+            <Button variant="primary" disabled={busy} onClick={forkRoleBranch}>
               Create resume/general_{forkRole}
-            </button>
+            </Button>
           </div>
         </section>
       )}
 
-      <section className="layer branch-bar">
-        <div className="branch-bar-header">
-          <div>
-            <span className="label">Repository topology</span>
-            <h2 className="section-title">Branch graph and checkout</h2>
-          </div>
-        </div>
+      <Card className="branch-bar">
+        <SectionHead label="Repository topology" title="Branch graph and checkout" />
         <div className="branch-grid">
           <div className="dag-container">
             <span className="label">Click a node to checkout</span>
@@ -535,33 +537,30 @@ export function MorpherApp() {
                   </span>
                 </div>
                 <span className="branch-tags">
-                  <span className={`tag ${b.kind === "master" ? "tag-master" : b.kind === "general" ? "tag-role" : ""}`}>{b.kind}</span>
+                  <Tag tone={b.kind === "master" ? "master" : b.kind === "general" ? "role" : "default"}>{b.kind}</Tag>
                   {b.kind !== "master" && (
-                    <span className={`tag ${stageTagClass(isApplicationStage(b.application_stage) ? b.application_stage : "saved")}`}>
-                      {stageLabel(isApplicationStage(b.application_stage) ? b.application_stage : "saved")}
-                    </span>
+                    <Tag className={stageTagClass(branchStage(b))}>
+                      <StatusDot tone={branchStage(b)} label={stageLabel(branchStage(b))} />
+                    </Tag>
                   )}
                 </span>
               </button>
             ))}
           </div>
         </div>
-      </section>
+      </Card>
 
-      <section className="layer">
-        <div className="section-head">
-          <div>
-            <span className="label">Application pipeline</span>
-            <h2 className="section-title">Board by stage</h2>
-          </div>
-        </div>
+      <Card>
+        <SectionHead label="Application pipeline" title="Board by stage" />
         <div className="stage-board">
           {APPLICATION_STAGES.map((stage) => {
             const cards = state.branches.filter((b) => b.kind !== "master" && b.application_stage === stage);
             return (
               <div key={stage} className="stage-column">
                 <div className="stage-column-head">
-                  <span className={`tag ${stageTagClass(stage)}`}>{stageLabel(stage)}</span>
+                  <Tag className={stageTagClass(stage)}>
+                    <StatusDot tone={stage} label={stageLabel(stage)} />
+                  </Tag>
                   <span className="helper-text">{cards.length}</span>
                 </div>
                 {cards.length === 0 && <p className="helper-text">None</p>}
@@ -582,29 +581,26 @@ export function MorpherApp() {
             );
           })}
         </div>
-      </section>
+      </Card>
 
       {active && active.kind !== "master" && (
-        <section className="layer">
-          <div className="section-head">
-            <div>
-              <span className="label">Active application</span>
-              <h2 className="section-title">
+        <Card>
+          <SectionHead
+            label="Active application"
+            title={
+              <>
                 {active.company ?? active.name}{" "}
-                <span className={`tag ${stageTagClass(isApplicationStage(active.application_stage) ? active.application_stage : "saved")}`}>
-                  {stageLabel(isApplicationStage(active.application_stage) ? active.application_stage : "saved")}
-                </span>
-              </h2>
-            </div>
-          </div>
+                <Tag className={stageTagClass(branchStage(active))}>
+                  <StatusDot tone={branchStage(active)} label={stageLabel(branchStage(active))} />
+                </Tag>
+              </>
+            }
+          />
           <div className="stage-form">
-            <div className="field-group">
-              <label className="label" htmlFor="application-stage">
-                Stage
-              </label>
-              <select
+            <Field label="Stage" htmlFor="application-stage">
+              <Select
                 id="application-stage"
-                className="input"
+                compact
                 value={stageDraft}
                 onChange={(e) => {
                   const next = e.target.value;
@@ -616,106 +612,91 @@ export function MorpherApp() {
                     {stageLabel(stage)}
                   </option>
                 ))}
-              </select>
-            </div>
-            <div className="field-group">
-              <label className="label" htmlFor="applied-at">
-                Applied date
-              </label>
-              <input id="applied-at" className="input" type="date" value={appliedAtDraft} onChange={(e) => setAppliedAtDraft(e.target.value)} />
-            </div>
-            <div className="field-group">
-              <label className="label" htmlFor="close-date">
-                Close date
-              </label>
-              <input id="close-date" className="input" type="date" value={closeDateDraft} onChange={(e) => setCloseDateDraft(e.target.value)} />
-            </div>
-            <div className="field-group">
-              <label className="label" htmlFor="apply-url">
-                Apply URL
-              </label>
-              <input id="apply-url" className="input mono" value={applyUrlDraft} onChange={(e) => setApplyUrlDraft(e.target.value)} placeholder="https://" />
-            </div>
-            <div className="field-group stage-form-wide">
-              <label className="label" htmlFor="next-step">
-                Next step
-              </label>
-              <input id="next-step" className="input" value={nextStepDraft} onChange={(e) => setNextStepDraft(e.target.value)} placeholder="Follow up, interview prep, waiting on reply" />
-            </div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={saveStage}>
+              </Select>
+            </Field>
+            <Field label="Applied date" htmlFor="applied-at">
+              <Input id="applied-at" compact type="date" value={appliedAtDraft} onChange={(e) => setAppliedAtDraft(e.target.value)} />
+            </Field>
+            <Field label="Close date" htmlFor="close-date">
+              <Input id="close-date" compact type="date" value={closeDateDraft} onChange={(e) => setCloseDateDraft(e.target.value)} />
+            </Field>
+            <Field label="Apply URL" htmlFor="apply-url">
+              <Input id="apply-url" compact mono value={applyUrlDraft} onChange={(e) => setApplyUrlDraft(e.target.value)} placeholder="https://" />
+            </Field>
+            <Field label="Next step" htmlFor="next-step" className="stage-form-wide">
+              <Input
+                id="next-step"
+                compact
+                value={nextStepDraft}
+                onChange={(e) => setNextStepDraft(e.target.value)}
+                placeholder="Follow up, interview prep, waiting on reply"
+              />
+            </Field>
+            <Button variant="primary" disabled={busy} onClick={saveStage}>
               Save stage
-            </button>
+            </Button>
           </div>
-        </section>
+        </Card>
       )}
 
       <section className="kpi-grid">
-        <div className="kpi-tile key-tile">
-          <span className="label">Fit score</span>
-          <span className="kpi-value">{fit ? `${fit.score}%` : "--"}</span>
-          <span className="kpi-delta">{fit?.verdict ?? "Open a branch with a posting"}</span>
-        </div>
-        <div className="kpi-tile">
-          <span className="label">Keyword coverage</span>
-          <span className="kpi-value">
-            {fit ? `${fit.keywords.filter((k) => k.status === "ok").length} / ${fit.keywords.length}` : "--"}
-          </span>
-          <span className="kpi-delta">Target 2-3 uses; flag stuffing over 4</span>
-        </div>
-        <div className="kpi-tile">
-          <span className="label">Critic</span>
-          <span className="kpi-value">{critic ? (critic.approved ? "PASS" : "HOLD") : "--"}</span>
-          <span className={`kpi-delta ${critic && !critic.approved ? "is-warn" : ""}`}>
-            {critic ? `${critic.actionable_feedback.length} findings` : "Runs on every branch"}
-          </span>
-        </div>
-        <div className="kpi-tile">
-          <span className="label">ATS format</span>
-          <span className="kpi-value">{critic ? `${critic.scores.ats_format ?? 0}` : "--"}</span>
-          <span className="kpi-delta">Single column, plain Markdown</span>
-        </div>
+        <KpiTile
+          featured
+          label="Fit score"
+          value={fit ? `${fit.score}%` : "--"}
+          detail={fit?.verdict ?? "Open a branch with a posting"}
+        />
+        <KpiTile
+          label="Keyword coverage"
+          value={fit ? `${fit.keywords.filter((k) => k.status === "ok").length} / ${fit.keywords.length}` : "--"}
+          detail="Target 2-3 uses; flag stuffing over 4"
+        />
+        <KpiTile
+          label="Critic"
+          value={critic ? (critic.approved ? "PASS" : "HOLD") : "--"}
+          warn={Boolean(critic && !critic.approved)}
+          detail={
+            critic ? (
+              <StatusDot tone={critic.approved ? "pass" : "hold"} label={`${critic.actionable_feedback.length} findings`} />
+            ) : (
+              "Runs on every branch"
+            )
+          }
+        />
+        <KpiTile
+          label="ATS format"
+          value={critic ? `${critic.scores.ats_format ?? 0}` : "--"}
+          detail="Single column, plain Markdown"
+        />
       </section>
 
       <div className="workspace-grid">
         <div className="panel-stack">
-          <section className="layer">
-            <div className="section-head">
-              <div>
-                <span className="label">Target specification</span>
-                <h2 className="section-title">Job description or link</h2>
-              </div>
-            </div>
+          <Card>
+            <SectionHead label="Target specification" title="Job description or link" />
             <div className="field-row">
-              <div className="field-group">
-                <label className="label" htmlFor="jd-url">
-                  Job posting URL
-                </label>
-                <input id="jd-url" className="input mono" value={jdUrl} onChange={(e) => setJdUrl(e.target.value)} placeholder="https://" />
-              </div>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={fetchJd}>
+              <Field label="Job posting URL" htmlFor="jd-url">
+                <Input id="jd-url" compact mono value={jdUrl} onChange={(e) => setJdUrl(e.target.value)} placeholder="https://" />
+              </Field>
+              <Button variant="secondary" disabled={busy} onClick={fetchJd}>
                 Fetch link
-              </button>
+              </Button>
             </div>
             <p className="helper-text">If the site blocks the fetch, paste the job text below.</p>
-            <div className="field-group">
-              <label className="label" htmlFor="jd-text">
-                Job description text
-              </label>
-              <textarea id="jd-text" className="textarea" style={{ minHeight: 180 }} value={jdText} onChange={(e) => setJdText(e.target.value)} />
-            </div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={morph}>
+            <Field label="Job description text" htmlFor="jd-text">
+              <Textarea id="jd-text" style={{ minHeight: 180 }} value={jdText} onChange={(e) => setJdText(e.target.value)} />
+            </Field>
+            <Button variant="primary" disabled={busy} onClick={morph}>
               Morph a new branch from {active?.name ?? "main"}
-            </button>
-          </section>
+            </Button>
+          </Card>
 
-          <section className="layer">
-            <div className="section-head">
-              <div>
-                <span className="label">Honest fit report</span>
-                <h2 className="section-title">Matches, gaps, keywords</h2>
-              </div>
-              <span className="tag">{fit?.verdict ?? "No report yet"}</span>
-            </div>
+          <Card>
+            <SectionHead
+              label="Honest fit report"
+              title="Matches, gaps, keywords"
+              actions={<Tag>{fit?.verdict ?? "No report yet"}</Tag>}
+            />
             <div className="keyword-grid">
               {(fit?.keywords ?? []).map((k) => (
                 <div key={k.keyword} className="keyword-group">
@@ -737,25 +718,23 @@ export function MorpherApp() {
                 </p>
               ))}
             </div>
-          </section>
+          </Card>
         </div>
 
         <div className="panel-stack">
-          <section className="layer">
-            <div className="section-head">
-              <div>
-                <span className="label">HEAD → {active?.name}</span>
-                <h2 className="section-title">Diff, review, export</h2>
-              </div>
-              <div className="field-row" style={{ flex: "0 1 auto" }}>
-                <button type="button" className="btn btn-secondary btn-compact" onClick={() => setShowExportGate(true)}>
+          <Card>
+            <SectionHead
+              label={`HEAD → ${active?.name}`}
+              title="Diff, review, export"
+              actions={
+                <Button variant="secondary" compact onClick={() => setShowExportGate(true)}>
                   Export
-                </button>
-              </div>
-            </div>
+                </Button>
+              }
+            />
 
             {showExportGate && (
-              <div className="layer" style={{ marginBottom: 12 }}>
+              <Card nested style={{ marginBottom: 12 }}>
                 <p className="helper-text">Critic runs before export. Review the scorecard, then download.</p>
                 <div className="score-grid">
                   {critic &&
@@ -772,43 +751,39 @@ export function MorpherApp() {
                   </p>
                 ))}
                 <div className="field-row">
-                  <button type="button" className="btn btn-primary" onClick={() => download("pdf")}>
+                  <Button variant="primary" onClick={() => download("pdf")}>
                     PDF
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => download("docx")}>
+                  </Button>
+                  <Button variant="secondary" onClick={() => download("docx")}>
                     DOCX
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => download("md")}>
+                  </Button>
+                  <Button variant="secondary" onClick={() => download("md")}>
                     Markdown
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             )}
 
-            <div className="tabs" role="tablist">
-              {(
-                [
-                  ["diff", "Inline diff"],
-                  ["side", "Side by side"],
-                  ["preview", "Preview and edit"],
-                  ["history", "History and revert"],
-                  ["critic", "Critic scorecard"],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} type="button" className={`tab-btn ${tab === id ? "is-active" : ""}`} onClick={() => setTab(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              items={[
+                ["diff", "Inline diff"],
+                ["side", "Side by side"],
+                ["preview", "Preview and edit"],
+                ["history", "History and revert"],
+                ["critic", "Critic scorecard"],
+              ]}
+            />
 
             {tab === "diff" && (
               <div className="tab-panel is-active">
                 {pending && (
                   <div className="diff-toolbar">
                     <span className="mono">{changes.length} proposed changes</span>
-                    <button type="button" className="btn btn-primary btn-compact" disabled={busy} onClick={() => updateReview(changes, true)}>
+                    <Button variant="primary" compact disabled={busy} onClick={() => updateReview(changes, true)}>
                       Commit accepted changes
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {(pending ? changes : []).map((hunk) => (
@@ -831,8 +806,8 @@ export function MorpherApp() {
                       </div>
                     )}
                     <div className="inline-editor">
-                      <textarea
-                        className="textarea"
+                      <Textarea
+                        resume
                         value={hunk.after}
                         onChange={(e) =>
                           setChanges((prev) => prev.map((c) => (c.id === hunk.id ? { ...c, after: e.target.value } : c)))
@@ -840,9 +815,9 @@ export function MorpherApp() {
                       />
                     </div>
                     <div className="change-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-compact"
+                      <Button
+                        variant="secondary"
+                        compact
                         onClick={() => {
                           const next = changes.map((c) => (c.id === hunk.id ? { ...c, accepted: true } : c));
                           setChanges(next);
@@ -850,10 +825,10 @@ export function MorpherApp() {
                         }}
                       >
                         Accept
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-compact"
+                      </Button>
+                      <Button
+                        variant="danger"
+                        compact
                         onClick={() => {
                           const next = changes.map((c) => (c.id === hunk.id ? { ...c, accepted: false } : c));
                           setChanges(next);
@@ -861,10 +836,10 @@ export function MorpherApp() {
                         }}
                       >
                         Reject
-                      </button>
-                      <button type="button" className="btn btn-ghost btn-compact" onClick={() => updateReview(changes, false)}>
+                      </Button>
+                      <Button variant="ghost" compact onClick={() => updateReview(changes, false)}>
                         Apply edit
-                      </button>
+                      </Button>
                     </div>
                   </article>
                 ))}
@@ -895,10 +870,10 @@ export function MorpherApp() {
 
             {tab === "preview" && (
               <div className="tab-panel is-active">
-                <textarea className="textarea" style={{ minHeight: 360 }} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={saveEdit}>
+                <Textarea resume style={{ minHeight: 360 }} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
+                <Button variant="primary" disabled={busy} onClick={saveEdit}>
                   Commit edit
-                </button>
+                </Button>
                 <article className="ats-sheet">
                   {displayContent.split("\n").map((line, i) => (
                     <div key={i}>{highlightNeeds(line)}</div>
@@ -914,31 +889,33 @@ export function MorpherApp() {
                     <span className="mono">{c.id.slice(-6)}</span>
                     <div>
                       <strong>{c.message}</strong>
-                      <div className="helper-text">{c.author} · {new Date(c.created_at).toLocaleString()}</div>
+                      <div className="helper-text">
+                        {c.author} · {new Date(c.created_at).toLocaleString()}
+                      </div>
                     </div>
-                    <button type="button" className="btn btn-ghost btn-compact" onClick={() => revert(c.id)}>
+                    <Button variant="ghost" compact onClick={() => revert(c.id)}>
                       Revert
-                    </button>
+                    </Button>
                   </div>
                 ))}
                 <div className="field-row">
-                  <select className="select" value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)}>
+                  <Select value={compareFrom} onChange={(e) => setCompareFrom(e.target.value)}>
                     {state.commits.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.message}
                       </option>
                     ))}
-                  </select>
-                  <select className="select" value={compareTo} onChange={(e) => setCompareTo(e.target.value)}>
+                  </Select>
+                  <Select value={compareTo} onChange={(e) => setCompareTo(e.target.value)}>
                     {state.commits.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.message}
                       </option>
                     ))}
-                  </select>
-                  <button type="button" className="btn btn-secondary" onClick={runCompare}>
+                  </Select>
+                  <Button variant="secondary" onClick={runCompare}>
                     Diff these versions
-                  </button>
+                  </Button>
                 </div>
                 {compareDiff && (
                   <div className="diff-lines">
@@ -977,7 +954,7 @@ export function MorpherApp() {
                 ))}
               </div>
             )}
-          </section>
+          </Card>
         </div>
       </div>
     </div>
