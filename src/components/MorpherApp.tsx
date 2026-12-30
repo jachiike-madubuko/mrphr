@@ -521,7 +521,7 @@ export function MorpherApp() {
         <SectionHead label="Repository topology" title="Branch graph and checkout" />
         <div className="branch-grid">
           <div className="dag-container">
-            <span className="label">Click a node card to checkout</span>
+            <span className="label">Drag a card to place it. Click a card to checkout.</span>
             <BranchGraph branches={state.branches} activeId={state.activeBranchId} onSelect={checkout} />
           </div>
           <div className="branch-list" role="list">

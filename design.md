@@ -161,14 +161,17 @@ Glass tile. Value in tabular figures, 1.75rem. Key tile gets a lavender featured
 
 Stage columns are nested glass wells. Cards are white, 16px radius. Active card uses featured lavender. In dark mode, stage cards use the charcoal surface. Branch rows are full-width pills.
 
-The branch graph is `src/components/BranchGraph.tsx`. It sits on a dotted canvas and scrolls when the tree is wide or tall. Each branch is a rounded node card:
+The branch graph is `src/components/BranchGraph.tsx`. It sits on a dotted canvas and scrolls when the tree is wide or tall. Cards are not locked to one straight row. A parent sits beside its children, a single child is staggered above or below its parent, and several children fan out so the parent centers on them. Dragging a card moves it on the canvas. The moved position is stored in `localStorage` under `resume-morpher-graph-pos`. A click that does not drag checks that branch out.
+
+Each branch is a rounded node card:
 
 - Header: colored dot, kind label (Master, Role, or Job), and the job stage when the branch is a job
 - Body: mono branch name, then a muted subtitle and commit count
+- Name tag: a colored chip on the lower edge. Master is gold, Role is green, Job is blue
 - Ports: an input port on the left when the branch has a parent, an output port on the right when it has children
 - Wires: cubic curves from the parent output port to the child input port
 
-Master dots are gold, role dots are green, job dots are blue. The checked-out card gets a stronger border and glow. Clicking a card checks that branch out. The graph is a list of buttons, not a decorative SVG.
+Master dots are gold, role dots are green, job dots are blue. The checked-out card gets a stronger border and glow. The graph uses buttons on the canvas, with an SVG layer for the wires.
 
 ### Theme toggle
 
