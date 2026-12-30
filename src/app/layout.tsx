@@ -18,10 +18,15 @@ export const metadata: Metadata = {
   description: "Tailor Jachiike Madubuko's master resume to a job description and inspect every change.",
 };
 
+const themeBoot = `(function(){try{var t=localStorage.getItem("resume-morpher-theme");if(t==="dark"){document.documentElement.dataset.theme="dark";document.documentElement.style.colorScheme="dark";}}catch(e){}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${jakarta.variable} ${plexMono.variable}`}>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${jakarta.variable} ${plexMono.variable}`}>
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
+        {children}
+      </body>
     </html>
   );
 }

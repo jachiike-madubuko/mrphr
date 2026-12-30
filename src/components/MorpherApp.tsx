@@ -5,6 +5,8 @@ import { JobRoleTools, ProposalReview, ProposeCommitButton, RoleDashboard } from
 import { diffLines, hunksFromDiff } from "@/lib/diff";
 import { isRoleKind, kindLabel } from "@/lib/kind";
 import { APPLICATION_STAGES, isApplicationStage, stageLabel, stageTagClass, type ApplicationStage } from "@/lib/stages";
+import { BranchGraph } from "@/components/BranchGraph";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button, Card, Field, Input, KpiTile, Notice, SectionHead, Select, StatusDot, Tabs, Tag, Textarea } from "@/components/ui";
 
 type CriticResult = {
@@ -163,70 +165,6 @@ function highlightNeeds(text: string) {
 
 function branchStage(branch: BranchView): ApplicationStage {
   return isApplicationStage(branch.application_stage) ? branch.application_stage : "saved";
-}
-
-function BranchDag({
-  branches,
-  activeId,
-  onSelect,
-}: {
-  branches: BranchView[];
-  activeId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  const depth = (id: string | null, seen = 0): number => {
-    if (!id || seen > 8) return 0;
-    const node = branches.find((b) => b.id === id);
-    if (!node?.parent_id) return 0;
-    return 1 + depth(node.parent_id, seen + 1);
-  };
-  const nodes = branches.map((b, i) => ({
-    ...b,
-    x: 28 + depth(b.id) * 250,
-    y: 28 + i * 52,
-  }));
-  const height = Math.max(160, 48 + nodes.length * 52);
-  const width = Math.max(680, 80 + Math.max(...nodes.map((n) => n.x), 0) + 280);
-  return (
-    <svg className="dag-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Resume branch tree">
-      {nodes.map((n) => {
-        const parent = nodes.find((p) => p.id === n.parent_id);
-        if (!parent) return null;
-        return (
-          <path
-            key={`e-${n.id}`}
-            className="dag-edge"
-            d={`M ${parent.x + 10} ${parent.y} C ${parent.x + 70} ${parent.y}, ${n.x - 40} ${n.y}, ${n.x} ${n.y}`}
-            fill="none"
-            strokeWidth="1.5"
-          />
-        );
-      })}
-      {nodes.map((n) => (
-        <g key={n.id} onClick={() => onSelect(n.id)} style={{ cursor: "pointer" }}>
-          <circle
-            cx={n.x}
-            cy={n.y}
-            r="8"
-            className={`dag-node ${n.id === activeId ? "is-active" : ""} ${n.kind === "master" ? "is-master" : ""}`}
-          />
-          <text className="dag-label" x={n.x + 16} y={n.y + 4} fontFamily="IBM Plex Mono, monospace" fontSize="11">
-            {n.name.length > 36 ? `${n.name.slice(0, 34)}…` : n.name}
-          </text>
-          {n.kind === "job" && (
-            <text className="dag-stage" x={n.x + 16} y={n.y + 16} fontFamily="Plus Jakarta Sans, sans-serif" fontSize="10">
-              {stageLabel(branchStage(n))}
-            </text>
-          )}
-          {isRoleKind(n.kind) && (
-            <text className="dag-stage" x={n.x + 16} y={n.y + 16} fontFamily="Plus Jakarta Sans, sans-serif" fontSize="10">
-              Role
-            </text>
-          )}
-        </g>
-      ))}
-    </svg>
-  );
 }
 
 export function MorpherApp() {
@@ -534,6 +472,7 @@ export function MorpherApp() {
           </div>
         </div>
         <div className="masthead-actions">
+          <ThemeToggle />
           <Button variant="secondary" onClick={() => setMasterOpen((v) => !v)}>
             Edit master
           </Button>
@@ -582,8 +521,8 @@ export function MorpherApp() {
         <SectionHead label="Repository topology" title="Branch graph and checkout" />
         <div className="branch-grid">
           <div className="dag-container">
-            <span className="label">Click a node to checkout</span>
-            <BranchDag branches={state.branches} activeId={state.activeBranchId} onSelect={checkout} />
+            <span className="label">Click a node card to checkout</span>
+            <BranchGraph branches={state.branches} activeId={state.activeBranchId} onSelect={checkout} />
           </div>
           <div className="branch-list" role="list">
             {state.branches.map((b) => (

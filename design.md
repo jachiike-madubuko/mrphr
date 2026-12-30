@@ -4,35 +4,39 @@ This file is the source of truth for the Resume Morpher workbench UI. Tokens liv
 
 ## How the two references were combined
 
-The references conflict. The syllabus screen is a light glass product UI. The node generator is a dark dense graph editor.
+The app has two modes. Light mode keeps the syllabus glass system. Dark mode restyles the whole chrome from the node generator. The branch graph uses the node-generator layout in both modes.
 
-**Primary system: light glass syllabus UI** (`internal/design-refs/syllabus-glass.jpg` in the Project store).
+**Light mode: syllabus glass UI** (`internal/design-refs/syllabus-glass.jpg` in the Project store). This is the default.
 
 Taken from that screen:
 
-- Soft lavender page wash, not a dark canvas
+- Soft lavender page wash
 - Frosted white cards with large corner radius and a light inner highlight
 - Pill controls: black primary actions, white secondary chips, segmented pill tabs
 - Clear hierarchy: small muted greeting/label, large title, then cards
 - Soft shadows and generous card padding
 - High-contrast dark text on light surfaces
 
-**Borrowed only for dense workbench controls: node generator UI** (`internal/design-refs/node-generator.png`).
+**Dark mode and the branch graph: node generator UI** (`internal/design-refs/node-generator.png`).
 
-Taken from that screen, restyled onto the light system:
+Taken from that screen:
 
-- Labeled fields with the name sitting above a compact input
-- Compact inputs, selects, and numeric-looking metadata rows
-- Status dots next to labels (stage, critic, storage)
-- Tight grouping inside a card when many parameters sit together
+- Near-black page, charcoal cards, light text
+- Dotted graph canvas
+- Rounded node cards with a header dot, a kind label, and side ports
+- Curved wires from a parent card to each child card
+- A warm glow on the checked-out node
+- Labeled fields, compact inputs, and status dots
 
 **Not copied:**
 
 - Education-course content, video chrome, or syllabus navigation
-- Image-generator product, dark dotted canvas, neon Generate button, or node graph layout
+- Image-generator product chrome or the neon Generate button
 - Low-contrast gray body text from either reference
 
-Resume Markdown, diff lines, and the ATS preview stay near-black on an opaque white sheet. Glass is for chrome, never for resume body text.
+A masthead toggle switches light and dark. The choice is stored in `localStorage` under `resume-morpher-theme`. Light stays the default when nothing is stored. An inline boot script applies a saved dark choice before paint.
+
+In light mode, resume Markdown, diff lines, and the ATS preview stay near-black on an opaque white sheet. In dark mode those reading surfaces use `#16141b` with `#f4f1f8` text. Glass is for chrome, never for resume body text.
 
 The ui-ux-pro-max `--design-system` search for a resume editor returned a navy Swiss palette and a product-demo landing pattern. Those results were rejected. The user-specified references override the generic search. The search did support glassmorphism as a light-mode style, 4.5:1 text contrast, visible focus, and reduced motion. Plus Jakarta Sans was kept from the search because it matches the rounded, readable syllabus type better than the previous IBM Plex Carbon look.
 
@@ -65,6 +69,10 @@ Primitives:
 | `--dot-closed` | `#16131f` | Stage dot |
 
 Semantic aliases used in components: `--background`, `--on-surface`, `--on-surface-variant`, `--primary`, `--on-primary`, `--primary-container`, `--surface-glass`, `--focus`, `--positive-bg`, `--warning-bg`, `--error-bg`.
+
+Dark mode remaps those aliases on `html[data-theme="dark"]`. Page background becomes `#100e14`. Primary actions invert to a light fill with ink text. Muted labels use `#c9c2d6` so they stay at or above 4.5:1 on the dark surfaces.
+
+Graph tokens: `--graph-bg`, `--graph-dot`, `--graph-node`, `--graph-wire`, `--graph-master`, `--graph-role`, `--graph-job`. Light graph canvas is `#f4f0fa` with muted dots. Dark graph canvas is `#0c0c0e` with faint white dots, matching the node generator.
 
 Do not put resume text on translucent glass. Diff add/remove rows use opaque tinted backgrounds.
 
@@ -149,9 +157,22 @@ Glass bar, 16px radius. Error/positive/warning swap the wash. Dismiss is a ghost
 
 Glass tile. Value in tabular figures, 1.75rem. Key tile gets a lavender featured wash.
 
-### StageBoard / Branch list / DAG
+### StageBoard / Branch list / Branch graph
 
-Stage columns are nested glass wells. Cards are white, 16px radius. Active card uses featured lavender. Branch rows are full-width pills. DAG nodes use ink/lavender fills from tokens, not Carbon blue.
+Stage columns are nested glass wells. Cards are white, 16px radius. Active card uses featured lavender. In dark mode, stage cards use the charcoal surface. Branch rows are full-width pills.
+
+The branch graph is `src/components/BranchGraph.tsx`. It sits on a dotted canvas and scrolls when the tree is wide or tall. Each branch is a rounded node card:
+
+- Header: colored dot, kind label (Master, Role, or Job), and the job stage when the branch is a job
+- Body: mono branch name, then a muted subtitle and commit count
+- Ports: an input port on the left when the branch has a parent, an output port on the right when it has children
+- Wires: cubic curves from the parent output port to the child input port
+
+Master dots are gold, role dots are green, job dots are blue. The checked-out card gets a stronger border and glow. Clicking a card checks that branch out. The graph is a list of buttons, not a decorative SVG.
+
+### Theme toggle
+
+`src/components/ThemeToggle.tsx` is a secondary pill in the masthead. It reads `Dark mode` in light mode and `Light mode` in dark mode. `aria-pressed` is true while dark mode is on.
 
 ### Resume sheet
 
@@ -159,7 +180,7 @@ Opaque `#fffefb` background, ink text, 16px/1.65. No backdrop blur.
 
 ## Layout
 
-Keep the current information architecture: masthead, notices, master/fork drawers, branch graph, stage board, stage form, KPI strip, job-description panel, fit report, diff/review/export workspace.
+Keep the current information architecture: masthead with the theme toggle, notices, master/fork drawers, branch graph, stage board, stage form, KPI strip, job-description panel, fit report, diff/review/export workspace. The branch graph is full width above the checkout list so the node cards and wires have room.
 
 Desktop: two-column workspace. Under 960px: single column, stage board wraps to 3 columns. Under 640px: stacked masthead, full-width primary actions.
 
