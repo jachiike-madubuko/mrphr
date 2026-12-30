@@ -2,19 +2,29 @@ import { Document, Packer, Paragraph, TextRun } from "docx";
 import PDFDocument from "pdfkit";
 import { parseResume } from "./parse-resume";
 
+export function stripExportMarkdown(markdown: string): string {
+  let text = markdown.replace(/\r\n/g, "\n");
+  let previous = "";
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/(?:\n|\r)*\s*<!--[\s\S]*?-->\s*$/g, "");
+    text = text.replace(/(?:\n|\r)*\s*<!--[\s\S]*$/g, "");
+  }
+  return `${text.replace(/<!--[\s\S]*?-->/g, "").trimEnd()}\n`;
+}
+
 function plainLines(markdown: string): string[] {
-  return markdown
-    .replace(/<!--[\s\S]*?-->/g, "")
+  return stripExportMarkdown(markdown)
     .split("\n")
     .map((line) => line.replace(/^#+\s*/, "").replace(/\*\*/g, "").replace(/^_|_$/g, "").replace(/^[-*•]\s+/, "• "));
 }
 
 export function exportMarkdown(markdown: string): Buffer {
-  return Buffer.from(markdown.replace(/<!--[\s\S]*?-->/g, "").trim() + "\n", "utf8");
+  return Buffer.from(stripExportMarkdown(markdown), "utf8");
 }
 
 export async function exportDocx(markdown: string): Promise<Buffer> {
-  const parsed = parseResume(markdown);
+  const parsed = parseResume(stripExportMarkdown(markdown));
   const children: Paragraph[] = [];
   children.push(new Paragraph({ children: [new TextRun({ text: parsed.name || "Jachiike Madubuko", bold: true, size: 32 })] }));
   children.push(new Paragraph({ children: [new TextRun({ text: parsed.contact || "Bozeman, MT · [phone] · [email]", size: 20 })] }));

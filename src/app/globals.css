@@ -441,6 +441,61 @@
       background: var(--error-bg);
       color: var(--error);
     }
+    .branch-tags {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: var(--space-xs);
+    }
+    .tag-stage-saved { background: var(--surface-container-high); color: var(--on-surface); }
+    .tag-stage-packet { background: var(--primary-container); color: var(--on-primary-container); }
+    .tag-stage-applied { background: var(--positive-bg); color: var(--positive); }
+    .tag-stage-interview { background: #e8daff; color: #491d8b; }
+    .tag-stage-offer { background: #d9fbfb; color: #005d5d; }
+    .tag-stage-closed { background: var(--on-surface); color: var(--background); }
+    .stage-board {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(140px, 1fr));
+      gap: var(--space-sm);
+      overflow-x: auto;
+    }
+    .stage-column {
+      background: var(--surface-container-low);
+      border: var(--rule);
+      padding: var(--space-sm);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-sm);
+      min-height: 140px;
+    }
+    .stage-column-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-xs);
+    }
+    .stage-card {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-align: left;
+      border: var(--rule);
+      background: var(--background);
+      padding: var(--space-sm);
+      cursor: pointer;
+      min-height: 44px;
+    }
+    .stage-card.is-active {
+      border-color: var(--primary);
+      background: var(--primary-container);
+    }
+    .stage-form {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-md);
+      align-items: end;
+    }
+    .stage-form-wide { grid-column: span 3; }
 
     /* Inline Fork Drawer */
     .fork-panel {
@@ -808,6 +863,9 @@
     @media (max-width: 960px) {
       .branch-grid { grid-template-columns: minmax(0, 1fr); }
       .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+      .stage-board { grid-template-columns: repeat(3, minmax(140px, 1fr)); }
+      .stage-form { grid-template-columns: minmax(0, 1fr); }
+      .stage-form-wide { grid-column: auto; }
     }
 
     @media (max-width: 640px) {

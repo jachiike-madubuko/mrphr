@@ -11,9 +11,11 @@ import { buildFitReport, type FitReport } from "./fit";
 import { newId } from "./ids";
 import type { ChangeHunk } from "./diff";
 import type { LlmPassRecord } from "./morph";
+import { isApplicationStage, type ApplicationStage } from "./stages";
 
 export type BranchKind = "master" | "job" | "general";
 export type CommitAuthor = "app" | "bot" | "user";
+export type { ApplicationStage };
 
 export type BranchRow = {
   id: string;
@@ -26,6 +28,11 @@ export type BranchRow = {
   role: string | null;
   company: string | null;
   status: string;
+  application_stage: ApplicationStage;
+  applied_at: string | null;
+  close_date: string | null;
+  apply_url: string | null;
+  next_step: string | null;
   job_posting_id: string | null;
   head_commit_id: string | null;
   jd_text: string | null;
@@ -77,6 +84,11 @@ type BranchDb = {
   job_title: string | null;
   company: string | null;
   status: string;
+  application_stage?: string | null;
+  applied_at?: unknown;
+  close_date?: unknown;
+  apply_url?: string | null;
+  next_step?: string | null;
   job_posting_id: string | null;
   head_commit_id: string | null;
   created_at: unknown;
@@ -123,6 +135,30 @@ function asJson<T>(value: unknown): T | null {
 function asIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   return String(value ?? "");
+}
+
+function asDate(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const match = String(value).match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+function asStage(value: string | null | undefined): ApplicationStage {
+  if (value && isApplicationStage(value)) return value;
+  return "saved";
+}
+
+function emptyToNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed ? trimmed : null;
+}
+
+function requireDate(value: string | null | undefined, field: string): string | null {
+  const trimmed = emptyToNull(value);
+  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error(`${field} must be YYYY-MM-DD`);
+  return trimmed;
 }
 
 function asKind(value: string): BranchKind {
@@ -183,6 +219,11 @@ function mapBranch(row: BranchDb): BranchRow {
     role: row.job_title,
     company: row.company,
     status: row.status,
+    application_stage: asStage(row.application_stage),
+    applied_at: asDate(row.applied_at),
+    close_date: asDate(row.close_date),
+    apply_url: row.apply_url ?? null,
+    next_step: row.next_step ?? null,
     job_posting_id: row.job_posting_id,
     head_commit_id: row.head_commit_id,
     jd_text: row.raw_text ?? null,
@@ -386,7 +427,7 @@ export async function ensureSeeded(): Promise<void> {
 
   await sql(
     `insert into branches (
-      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, job_posting_id
+      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, application_stage, apply_url, job_posting_id
     ) values (
       'br_kimpton_catering_20261229',
       'resume/kimpton_catering-sales-services-manager_20261229',
@@ -396,6 +437,8 @@ export async function ensureSeeded(): Promise<void> {
       'Catering Sales & Services Manager',
       'Kimpton Armory Hotel Bozeman',
       'active',
+      'packet_ready',
+      'https://www.linkedin.com/jobs/view/catering-sales-services-manager-at-kimpton-hotels-restaurants-4497586285',
       'jp_kimpton_4497586285'
     )`,
   );
@@ -561,8 +604,8 @@ export async function createBranch(opts: {
   }
   await sql(
     `insert into branches (
-      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, job_posting_id
-    ) values ($1,$2,$3,$4,$5,$6,$7,'active',$8)`,
+      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, application_stage, apply_url, job_posting_id
+    ) values ($1,$2,$3,$4,$5,$6,$7,'active','saved',$8,$9)`,
     [
       id,
       opts.name,
@@ -571,6 +614,7 @@ export async function createBranch(opts: {
       opts.kind,
       opts.jobTitle ?? null,
       opts.company ?? null,
+      opts.jdUrl ?? null,
       postingId,
     ],
   );
@@ -646,6 +690,37 @@ export async function updatePendingChanges(branchId: string, changes: ChangeHunk
 
 export async function clearPending(branchId: string): Promise<void> {
   await sql("delete from pending_reviews where branch_id = $1", [branchId]);
+}
+
+export async function updateBranchTracking(opts: {
+  branchId: string;
+  applicationStage: ApplicationStage;
+  appliedAt?: string | null;
+  closeDate?: string | null;
+  applyUrl?: string | null;
+  nextStep?: string | null;
+}): Promise<BranchRow> {
+  if (!isApplicationStage(opts.applicationStage)) {
+    throw new Error("application_stage must be saved, packet_ready, applied, interview, offer, or closed");
+  }
+  const appliedAt = requireDate(opts.appliedAt, "applied_at");
+  const closeDate = requireDate(opts.closeDate, "close_date");
+  const applyUrl = emptyToNull(opts.applyUrl);
+  if (applyUrl && !/^https?:\/\//i.test(applyUrl)) throw new Error("apply_url must start with http:// or https://");
+  await sql(
+    `update branches
+     set application_stage = $2,
+         applied_at = $3,
+         close_date = $4,
+         apply_url = $5,
+         next_step = $6,
+         updated_at = now()
+     where id = $1`,
+    [opts.branchId, opts.applicationStage, appliedAt, closeDate, applyUrl, emptyToNull(opts.nextStep)],
+  );
+  const branch = await getBranch(opts.branchId);
+  if (!branch) throw new Error("Branch not found");
+  return branch;
 }
 
 export async function deleteBranch(branchId: string): Promise<void> {

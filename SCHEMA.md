@@ -19,11 +19,18 @@ One row per resume line of work. This is the resumes/branches table.
 | `kind` | text | `master`, `job`, or `general`. |
 | `job_title` | text | Target role. Null on master. |
 | `company` | text | Target company. Null on master or a general-role branch. |
-| `status` | text | `active` or `archived`. |
+| `status` | text | `active` or `archived`. This is the branch lifecycle, not the job application stage. |
+| `application_stage` | text | `saved`, `packet_ready`, `applied`, `interview`, `offer`, or `closed`. Default `saved`. |
+| `applied_at` | date | Date the application was submitted. Null until applied. |
+| `close_date` | date | Posting close date, if known. |
+| `apply_url` | text | URL used to apply. |
+| `next_step` | text | Short next action, such as a follow-up or interview prep. |
 | `job_posting_id` | text | Optional link to `job_postings.id`. |
 | `head_commit_id` | text | HEAD pointer for this branch. |
 | `created_at` | timestamptz | |
 | `updated_at` | timestamptz | |
+
+Keep application progress in these columns. Do not put the stage in `commits.message`.
 
 The app lists every branch on reload, including rows the bot inserts.
 
@@ -123,7 +130,8 @@ values (
 );
 
 insert into branches (
-  id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, job_posting_id
+  id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status,
+  application_stage, applied_at, close_date, apply_url, next_step, job_posting_id
 ) values (
   'br_acme_1',
   'resume/acme_catering-manager_20261229',
@@ -133,6 +141,11 @@ insert into branches (
   'Catering Manager',
   'Acme',
   'active',
+  'packet_ready',
+  null,
+  null,
+  'https://example.com/jobs/1',
+  'Submit the packet',
   'jp_acme_1'
 );
 
@@ -158,6 +171,17 @@ Add a confirmed number:
 ```sql
 insert into confirmed_numbers (id, value, meaning, source, confirmed_at)
 values ('cn_example', '12', 'new staff trained at the Courtyard since August 2025', 'Jah chat', '2026-12-29');
+```
+
+Update application stage:
+
+```sql
+update branches
+set application_stage = 'applied',
+    applied_at = '2026-12-26',
+    next_step = 'Wait for a reply',
+    updated_at = now()
+where name = 'resume/acme_catering-manager_20261229';
 ```
 
 Read current resume text for a branch:

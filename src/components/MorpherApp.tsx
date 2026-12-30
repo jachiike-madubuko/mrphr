@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { APPLICATION_STAGES, isApplicationStage, stageLabel, stageTagClass, type ApplicationStage } from "@/lib/stages";
 
 type CriticResult = {
   approved: boolean;
@@ -51,6 +52,11 @@ type BranchView = {
   job_title: string | null;
   jd_text: string | null;
   jd_url: string | null;
+  application_stage: ApplicationStage;
+  applied_at: string | null;
+  close_date: string | null;
+  apply_url: string | null;
+  next_step: string | null;
   head: CommitRow | null;
   commitCount: number;
 };
@@ -118,9 +124,9 @@ function BranchDag({
   const nodes = branches.map((b, i) => ({
     ...b,
     x: 28 + depth(b.id) * 250,
-    y: 28 + i * 46,
+    y: 28 + i * 52,
   }));
-  const height = Math.max(160, 40 + nodes.length * 46);
+  const height = Math.max(160, 48 + nodes.length * 52);
   const width = Math.max(680, 80 + Math.max(...nodes.map((n) => n.x), 0) + 280);
   return (
     <svg className="dag-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Resume branch tree">
@@ -141,8 +147,13 @@ function BranchDag({
         <g key={n.id} onClick={() => onSelect(n.id)} style={{ cursor: "pointer" }}>
           <circle cx={n.x} cy={n.y} r="8" fill={n.id === activeId ? "#0f62fe" : n.kind === "master" ? "#161616" : "#ffffff"} stroke="#0f62fe" />
           <text x={n.x + 16} y={n.y + 4} fontFamily="IBM Plex Mono, monospace" fontSize="11" fill="#161616">
-            {n.name.length > 42 ? `${n.name.slice(0, 40)}…` : n.name}
+            {n.name.length > 36 ? `${n.name.slice(0, 34)}…` : n.name}
           </text>
+          {n.kind !== "master" && (
+            <text x={n.x + 16} y={n.y + 16} fontFamily="IBM Plex Sans, sans-serif" fontSize="10" fill="#0f62fe">
+              {stageLabel(isApplicationStage(n.application_stage) ? n.application_stage : "saved")}
+            </text>
+          )}
         </g>
       ))}
     </svg>
@@ -167,6 +178,11 @@ export function MorpherApp() {
   const [compareDiff, setCompareDiff] = useState<DiffLine[] | null>(null);
   const [showExportGate, setShowExportGate] = useState(false);
   const [changes, setChanges] = useState<ChangeHunk[]>([]);
+  const [stageDraft, setStageDraft] = useState<ApplicationStage>("saved");
+  const [appliedAtDraft, setAppliedAtDraft] = useState("");
+  const [closeDateDraft, setCloseDateDraft] = useState("");
+  const [applyUrlDraft, setApplyUrlDraft] = useState("");
+  const [nextStepDraft, setNextStepDraft] = useState("");
 
   const active = state?.branches.find((b) => b.id === state.activeBranchId) ?? null;
   const pending = state?.pending ?? null;
@@ -185,6 +201,11 @@ export function MorpherApp() {
     const branch = data.branches.find((b) => b.id === data.activeBranchId);
     if (branch?.jd_text) setJdText(branch.jd_text);
     if (branch?.jd_url) setJdUrl(branch.jd_url);
+    setStageDraft(branch?.application_stage && isApplicationStage(branch.application_stage) ? branch.application_stage : "saved");
+    setAppliedAtDraft(branch?.applied_at ?? "");
+    setCloseDateDraft(branch?.close_date ?? "");
+    setApplyUrlDraft(branch?.apply_url ?? branch?.jd_url ?? "");
+    setNextStepDraft(branch?.next_step ?? "");
     if (data.commits.length >= 2) {
       setCompareFrom(data.commits[0].id);
       setCompareTo(data.commits[data.commits.length - 1].id);
@@ -379,6 +400,31 @@ export function MorpherApp() {
     setTab("history");
   }
 
+  async function saveStage() {
+    if (!active || active.kind === "master") return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/stage", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId: active.id,
+          applicationStage: stageDraft,
+          appliedAt: appliedAtDraft || null,
+          closeDate: closeDateDraft || null,
+          applyUrl: applyUrlDraft || null,
+          nextStep: nextStepDraft || null,
+        }),
+      });
+      await load(active.id);
+      setNotice(`Saved ${stageLabel(stageDraft)} for ${active.company ?? active.name}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Stage save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function download(format: "md" | "pdf" | "docx") {
     if (!active) return;
     window.location.href = `/api/export?branchId=${encodeURIComponent(active.id)}&format=${format}`;
@@ -488,12 +534,120 @@ export function MorpherApp() {
                     {b.job_title ?? b.role ?? "Master inventory"} · {b.commitCount} commits
                   </span>
                 </div>
-                <span className={`tag ${b.kind === "master" ? "tag-master" : b.kind === "general" ? "tag-role" : ""}`}>{b.kind}</span>
+                <span className="branch-tags">
+                  <span className={`tag ${b.kind === "master" ? "tag-master" : b.kind === "general" ? "tag-role" : ""}`}>{b.kind}</span>
+                  {b.kind !== "master" && (
+                    <span className={`tag ${stageTagClass(isApplicationStage(b.application_stage) ? b.application_stage : "saved")}`}>
+                      {stageLabel(isApplicationStage(b.application_stage) ? b.application_stage : "saved")}
+                    </span>
+                  )}
+                </span>
               </button>
             ))}
           </div>
         </div>
       </section>
+
+      <section className="layer">
+        <div className="section-head">
+          <div>
+            <span className="label">Application pipeline</span>
+            <h2 className="section-title">Board by stage</h2>
+          </div>
+        </div>
+        <div className="stage-board">
+          {APPLICATION_STAGES.map((stage) => {
+            const cards = state.branches.filter((b) => b.kind !== "master" && b.application_stage === stage);
+            return (
+              <div key={stage} className="stage-column">
+                <div className="stage-column-head">
+                  <span className={`tag ${stageTagClass(stage)}`}>{stageLabel(stage)}</span>
+                  <span className="helper-text">{cards.length}</span>
+                </div>
+                {cards.length === 0 && <p className="helper-text">None</p>}
+                {cards.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`stage-card ${b.id === state.activeBranchId ? "is-active" : ""}`}
+                    onClick={() => checkout(b.id)}
+                  >
+                    <strong>{b.company ?? b.name}</strong>
+                    <span>{b.job_title ?? b.role ?? b.name}</span>
+                    {b.applied_at && <span className="helper-text">Applied {b.applied_at}</span>}
+                    {b.next_step && <span className="helper-text">{b.next_step}</span>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {active && active.kind !== "master" && (
+        <section className="layer">
+          <div className="section-head">
+            <div>
+              <span className="label">Active application</span>
+              <h2 className="section-title">
+                {active.company ?? active.name}{" "}
+                <span className={`tag ${stageTagClass(isApplicationStage(active.application_stage) ? active.application_stage : "saved")}`}>
+                  {stageLabel(isApplicationStage(active.application_stage) ? active.application_stage : "saved")}
+                </span>
+              </h2>
+            </div>
+          </div>
+          <div className="stage-form">
+            <div className="field-group">
+              <label className="label" htmlFor="application-stage">
+                Stage
+              </label>
+              <select
+                id="application-stage"
+                className="input"
+                value={stageDraft}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (isApplicationStage(next)) setStageDraft(next);
+                }}
+              >
+                {APPLICATION_STAGES.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {stageLabel(stage)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="label" htmlFor="applied-at">
+                Applied date
+              </label>
+              <input id="applied-at" className="input" type="date" value={appliedAtDraft} onChange={(e) => setAppliedAtDraft(e.target.value)} />
+            </div>
+            <div className="field-group">
+              <label className="label" htmlFor="close-date">
+                Close date
+              </label>
+              <input id="close-date" className="input" type="date" value={closeDateDraft} onChange={(e) => setCloseDateDraft(e.target.value)} />
+            </div>
+            <div className="field-group">
+              <label className="label" htmlFor="apply-url">
+                Apply URL
+              </label>
+              <input id="apply-url" className="input mono" value={applyUrlDraft} onChange={(e) => setApplyUrlDraft(e.target.value)} placeholder="https://" />
+            </div>
+            <div className="field-group stage-form-wide">
+              <label className="label" htmlFor="next-step">
+                Next step
+              </label>
+              <input id="next-step" className="input" value={nextStepDraft} onChange={(e) => setNextStepDraft(e.target.value)} placeholder="Follow up, interview prep, waiting on reply" />
+            </div>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={saveStage}>
+              Save stage
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="kpi-grid">
         <div className="kpi-tile key-tile">
