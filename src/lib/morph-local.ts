@@ -136,7 +136,7 @@ export function branchNameForJob(company: string, role: string, date = new Date(
 }
 
 export function branchNameForRole(role: string): string {
-  return `resume/general_${slugify(role)}`;
+  return `resume/role_${slugify(role)}`;
 }
 
 export function guessCompanyRole(posting: string): { company: string; role: string } {

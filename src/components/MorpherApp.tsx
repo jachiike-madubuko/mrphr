@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { JobRoleTools, ProposalReview, ProposeCommitButton, RoleDashboard } from "@/components/RoleLayer";
+import { diffLines, hunksFromDiff } from "@/lib/diff";
+import { isRoleKind, kindLabel } from "@/lib/kind";
 import { APPLICATION_STAGES, isApplicationStage, stageLabel, stageTagClass, type ApplicationStage } from "@/lib/stages";
 import { Button, Card, Field, Input, KpiTile, Notice, SectionHead, Select, StatusDot, Tabs, Tag, Textarea } from "@/components/ui";
 
@@ -71,6 +74,56 @@ type Pending = {
   llm_passes: CommitRow["llm_passes"];
 };
 
+type RoleContext = {
+  roleBranchId: string | null;
+  roleName: string | null;
+  roleContent: string | null;
+  roleHeadCommitId: string | null;
+  proposals: Array<{
+    id: string;
+    source_branch_id: string;
+    source_branch_name: string;
+    reason: string;
+    proposed_content: string;
+    changes_json: ChangeHunk[];
+    status: string;
+  }>;
+  pull: {
+    status: "none" | "pull" | "locked";
+    roleName: string;
+    hunks: Array<{
+      id: string;
+      kind: "added" | "removed" | "changed";
+      roleOld: string;
+      roleNew: string;
+      jobLine: string;
+      conflict: boolean;
+      alreadyApplied: boolean;
+      accepted: boolean;
+    }>;
+  } | null;
+  children: Array<{
+    id: string;
+    name: string;
+    company: string | null;
+    job_title: string | null;
+    application_stage: ApplicationStage;
+    outcome: string;
+    critic: CriticResult | null;
+    locked: boolean;
+  }>;
+  aggregates: {
+    jobs: number;
+    applications: number;
+    interviews: number;
+    avg_factual_integrity: number | null;
+    avg_anti_slop_compliance: number | null;
+    avg_keyword_alignment: number | null;
+    avg_bullet_structure: number | null;
+    avg_ats_format: number | null;
+  } | null;
+};
+
 type State = {
   viewer: { name: string; simulated: boolean };
   llmAvailable: boolean;
@@ -78,6 +131,7 @@ type State = {
   master: string;
   branches: BranchView[];
   pending: Pending | null;
+  role: RoleContext;
   activeBranchId: string | null;
   commits: CommitRow[];
 };
@@ -159,9 +213,14 @@ function BranchDag({
           <text className="dag-label" x={n.x + 16} y={n.y + 4} fontFamily="IBM Plex Mono, monospace" fontSize="11">
             {n.name.length > 36 ? `${n.name.slice(0, 34)}…` : n.name}
           </text>
-          {n.kind !== "master" && (
+          {n.kind === "job" && (
             <text className="dag-stage" x={n.x + 16} y={n.y + 16} fontFamily="Plus Jakarta Sans, sans-serif" fontSize="10">
               {stageLabel(branchStage(n))}
+            </text>
+          )}
+          {isRoleKind(n.kind) && (
+            <text className="dag-stage" x={n.x + 16} y={n.y + 16} fontFamily="Plus Jakarta Sans, sans-serif" fontSize="10">
+              Role
             </text>
           )}
         </g>
@@ -193,6 +252,7 @@ export function MorpherApp() {
   const [closeDateDraft, setCloseDateDraft] = useState("");
   const [applyUrlDraft, setApplyUrlDraft] = useState("");
   const [nextStepDraft, setNextStepDraft] = useState("");
+  const [diffVs, setDiffVs] = useState<"role" | "master">("role");
 
   const active = state?.branches.find((b) => b.id === state.activeBranchId) ?? null;
   const pending = state?.pending ?? null;
@@ -205,6 +265,8 @@ export function MorpherApp() {
     const data = await api<State>(`/api/state${q}`);
     setState(data);
     setNotice(`Checked out ${data.branches.find((b) => b.id === data.activeBranchId)?.name ?? "main"}.`);
+    const checked = data.branches.find((b) => b.id === data.activeBranchId);
+    setDiffVs(checked?.kind === "job" && data.role?.roleBranchId ? "role" : "master");
     setMasterDraft(data.master);
     setChanges(data.pending?.changes_json ?? []);
     setEditContent(data.pending?.proposed_content ?? data.branches.find((b) => b.id === data.activeBranchId)?.head?.content ?? "");
@@ -230,22 +292,22 @@ export function MorpherApp() {
     load().catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to load"));
   }, [load]);
 
+  const roleParent = Boolean(state?.role.roleBranchId && active?.kind === "job");
+  const diffBaseline = pending
+    ? active?.head?.content ?? ""
+    : roleParent && diffVs === "role"
+      ? state?.role.roleContent ?? state?.master ?? ""
+      : state?.master ?? "";
+
   const inlineDiff = useMemo(() => {
     if (!active?.head) return [];
-    const before = (pending ? active.head.content : state?.master ?? "").split("\n");
-    const after = displayContent.split("\n");
-    const max = Math.max(before.length, after.length);
-    const rows: DiffLine[] = [];
-    for (let i = 0; i < max; i++) {
-      const b = before[i] ?? "";
-      const a = after[i] ?? "";
-      if (b === a) rows.push({ kind: "equal", before: b, after: a });
-      else if (!b) rows.push({ kind: "add", before: "", after: a });
-      else if (!a) rows.push({ kind: "del", before: b, after: "" });
-      else rows.push({ kind: "change", before: b, after: a });
-    }
-    return rows;
-  }, [active, displayContent, pending, state?.master]);
+    return diffLines(diffBaseline, displayContent);
+  }, [active, diffBaseline, displayContent]);
+
+  const proposeHunks = useMemo(() => {
+    if (!roleParent || !active?.head || !state?.role.roleContent) return [];
+    return hunksFromDiff(diffLines(state.role.roleContent, active.head.content));
+  }, [active, roleParent, state?.role.roleContent]);
 
   async function checkout(id: string) {
     setBusy(true);
@@ -281,7 +343,8 @@ export function MorpherApp() {
     setBusy(true);
     setError(null);
     try {
-      const parentId = active?.id ?? state.branches.find((b) => b.name === "main")?.id;
+      const roleId = active && isRoleKind(active.kind) ? active.id : state.role.roleBranchId;
+      const parentId = roleId ?? active?.id ?? state.branches.find((b) => b.name === "main")?.id;
       const result = await api<{ branchId: string; warning: string | null; usedLlm: boolean }>("/api/morph", {
         method: "POST",
         body: JSON.stringify({
@@ -375,13 +438,13 @@ export function MorpherApp() {
         body: JSON.stringify({
           parentBranchId: active.id,
           role: forkRole,
-          kind: "general",
-          name: `resume/general_${forkRole.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          kind: "role",
+          name: `resume/role_${forkRole.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
         }),
       });
       await load(created.branch.id);
       setForkOpen(false);
-      setNotice("Created a general-role branch.");
+      setNotice("Created a role branch from master. The bot can also insert role branches.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fork failed");
     } finally {
@@ -461,8 +524,8 @@ export function MorpherApp() {
             Resume <strong>Morpher</strong>
           </h1>
           <p className="masthead-lede">
-            Keep one master resume, fork a branch for a posting or a general role, inspect every line change, and export a
-            single-column file. Facts stay inside the master and the confirmed-numbers list.
+            Keep one master resume, keep a role branch for a family of jobs, spin a job branch from that role, inspect every
+            line change, and export a single-column file. Facts stay inside the master and the confirmed-numbers list.
           </p>
           <div className="meta-dots">
             <StatusDot tone={state.viewer.simulated ? "off" : "ready"} label={`Signed in as ${state.viewer.name || "viewer"}`} />
@@ -475,7 +538,7 @@ export function MorpherApp() {
             Edit master
           </Button>
           <Button variant="primary" onClick={() => setForkOpen((v) => !v)}>
-            Fork general role
+            Fork role
           </Button>
         </div>
       </header>
@@ -503,13 +566,13 @@ export function MorpherApp() {
 
       {forkOpen && (
         <section className="fork-panel is-open">
-          <SectionHead title="Fork a general-role branch" />
+          <SectionHead title="Fork a role branch" />
           <div className="field-row">
             <Field label="Role slug" htmlFor="fork-role">
               <Input id="fork-role" compact mono value={forkRole} onChange={(e) => setForkRole(e.target.value)} />
             </Field>
             <Button variant="primary" disabled={busy} onClick={forkRoleBranch}>
-              Create resume/general_{forkRole}
+              Create resume/role_{forkRole}
             </Button>
           </div>
         </section>
@@ -537,8 +600,8 @@ export function MorpherApp() {
                   </span>
                 </div>
                 <span className="branch-tags">
-                  <Tag tone={b.kind === "master" ? "master" : b.kind === "general" ? "role" : "default"}>{b.kind}</Tag>
-                  {b.kind !== "master" && (
+                  <Tag tone={b.kind === "master" ? "master" : isRoleKind(b.kind) ? "role" : "default"}>{kindLabel(b.kind)}</Tag>
+                  {b.kind === "job" && (
                     <Tag className={stageTagClass(branchStage(b))}>
                       <StatusDot tone={branchStage(b)} label={stageLabel(branchStage(b))} />
                     </Tag>
@@ -554,7 +617,7 @@ export function MorpherApp() {
         <SectionHead label="Application pipeline" title="Board by stage" />
         <div className="stage-board">
           {APPLICATION_STAGES.map((stage) => {
-            const cards = state.branches.filter((b) => b.kind !== "master" && b.application_stage === stage);
+            const cards = state.branches.filter((b) => b.kind === "job" && b.application_stage === stage);
             return (
               <div key={stage} className="stage-column">
                 <div className="stage-column-head">
@@ -583,7 +646,39 @@ export function MorpherApp() {
         </div>
       </Card>
 
-      {active && active.kind !== "master" && (
+      {active && isRoleKind(active.kind) && state.role && (
+        <>
+          <RoleDashboard roleName={active.name} context={state.role} onOpen={checkout} />
+          <ProposalReview
+            proposals={state.role.proposals}
+            busy={busy}
+            onReviewed={async () => {
+              await load(active.id);
+              setNotice("Reviewed the role proposal.");
+            }}
+            onError={setError}
+          />
+        </>
+      )}
+
+      {active && active.kind === "job" && state.role && (
+        <JobRoleTools
+          key={active.id}
+          branchId={active.id}
+          parentId={active.parent_branch_id}
+          branches={state.branches}
+          context={state.role}
+          proposeHunks={proposeHunks}
+          busy={busy}
+          onChanged={async () => {
+            await load(active.id);
+            setNotice("Updated the job branch role link.");
+          }}
+          onError={setError}
+        />
+      )}
+
+      {active && active.kind === "job" && (
         <Card>
           <SectionHead
             label="Active application"
@@ -687,7 +782,9 @@ export function MorpherApp() {
               <Textarea id="jd-text" style={{ minHeight: 180 }} value={jdText} onChange={(e) => setJdText(e.target.value)} />
             </Field>
             <Button variant="primary" disabled={busy} onClick={morph}>
-              Morph a new branch from {active?.name ?? "main"}
+              {active && (isRoleKind(active.kind) || roleParent)
+                ? `New job branch from ${state.role.roleName ?? active.name}`
+                : `Morph a new branch from ${active?.name ?? "main"}`}
             </Button>
           </Card>
 
@@ -844,7 +941,23 @@ export function MorpherApp() {
                   </article>
                 ))}
                 {!pending && (
-                  <p className="helper-text">Showing this branch against the master. Open History to diff two commits.</p>
+                  <div className="diff-toolbar">
+                    <p className="helper-text">
+                      {roleParent && diffVs === "role"
+                        ? "Showing this job against its role branch. Open History to diff two commits."
+                        : "Showing this branch against the master. Open History to diff two commits."}
+                    </p>
+                    {roleParent && (
+                      <div className="field-row" style={{ flex: "0 1 auto" }}>
+                        <Button variant={diffVs === "role" ? "primary" : "secondary"} compact onClick={() => setDiffVs("role")}>
+                          vs role
+                        </Button>
+                        <Button variant={diffVs === "master" ? "primary" : "secondary"} compact onClick={() => setDiffVs("master")}>
+                          vs master
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {!pending && (
                   <div className="diff-lines">
@@ -862,7 +975,7 @@ export function MorpherApp() {
             {tab === "side" && (
               <div className="tab-panel is-active">
                 <div className="side-by-side">
-                  <pre className="side-pane">{pending ? active?.head?.content : state.master}</pre>
+                  <pre className="side-pane">{pending ? active?.head?.content : diffBaseline}</pre>
                   <pre className="side-pane">{displayContent}</pre>
                 </div>
               </div>
@@ -896,6 +1009,19 @@ export function MorpherApp() {
                     <Button variant="ghost" compact onClick={() => revert(c.id)}>
                       Revert
                     </Button>
+                    {active && (
+                      <ProposeCommitButton
+                        branchId={active.id}
+                        commitId={c.id}
+                        enabled={roleParent}
+                        busy={busy}
+                        onChanged={async () => {
+                          await load(active.id);
+                          setNotice("Proposed this commit to the role branch.");
+                        }}
+                        onError={setError}
+                      />
+                    )}
                   </div>
                 ))}
                 <div className="field-row">

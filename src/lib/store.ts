@@ -35,6 +35,7 @@ export type BranchRow = {
   next_step: string | null;
   job_posting_id: string | null;
   head_commit_id: string | null;
+  synced_role_commit_id: string | null;
   jd_text: string | null;
   jd_url: string | null;
   created_at: string;
@@ -91,6 +92,7 @@ type BranchDb = {
   next_step?: string | null;
   job_posting_id: string | null;
   head_commit_id: string | null;
+  synced_role_commit_id?: string | null;
   created_at: unknown;
   updated_at: unknown;
   raw_text?: string | null;
@@ -226,6 +228,7 @@ function mapBranch(row: BranchDb): BranchRow {
     next_step: row.next_step ?? null,
     job_posting_id: row.job_posting_id,
     head_commit_id: row.head_commit_id,
+    synced_role_commit_id: row.synced_role_commit_id ?? null,
     jd_text: row.raw_text ?? null,
     jd_url: row.url ?? null,
     created_at: asIso(row.created_at),
@@ -534,6 +537,24 @@ export async function getCommit(commitId: string): Promise<CommitRow | null> {
   return mapCommit(row);
 }
 
+export async function commitContent(commitId: string | null | undefined): Promise<string | null> {
+  if (!commitId) return null;
+  const row = await commitById(commitId);
+  return row?.content ?? null;
+}
+
+export async function commitMeta(commitId: string): Promise<{ id: string; branch_id: string; parent_commit_id: string | null; author: CommitAuthor; content: string } | null> {
+  const row = await commitById(commitId);
+  if (!row) return null;
+  return {
+    id: row.id,
+    branch_id: row.branch_id,
+    parent_commit_id: row.parent_commit_id,
+    author: asAuthor(row.author),
+    content: row.content,
+  };
+}
+
 export async function masterContent(): Promise<string> {
   const master = await getBranchByName("main");
   if (!master) return MASTER_RESUME;
@@ -591,6 +612,7 @@ export async function createBranch(opts: {
   critic: CriticResult;
   fit: FitReport;
   llmPasses?: LlmPassRecord[] | null;
+  syncedRoleCommitId?: string | null;
 }): Promise<{ branch: BranchRow; commit: CommitRow }> {
   const id = newId("br");
   let postingId: string | null = null;
@@ -604,8 +626,8 @@ export async function createBranch(opts: {
   }
   await sql(
     `insert into branches (
-      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, application_stage, apply_url, job_posting_id
-    ) values ($1,$2,$3,$4,$5,$6,$7,'active','saved',$8,$9)`,
+      id, name, parent_branch_id, parent_commit_id, kind, job_title, company, status, application_stage, apply_url, job_posting_id, synced_role_commit_id
+    ) values ($1,$2,$3,$4,$5,$6,$7,'active','saved',$8,$9,$10)`,
     [
       id,
       opts.name,
@@ -616,6 +638,7 @@ export async function createBranch(opts: {
       opts.company ?? null,
       opts.jdUrl ?? null,
       postingId,
+      opts.syncedRoleCommitId ?? null,
     ],
   );
   const commit = await insertCommit({
@@ -727,8 +750,44 @@ export async function deleteBranch(branchId: string): Promise<void> {
   const branch = await getBranch(branchId);
   if (!branch) return;
   if (branch.kind === "master" || branch.name === "main") throw new Error("The master branch cannot be deleted.");
+  const children = await sql<{ id: string }>("select id from branches where parent_branch_id = $1", [branchId]);
+  if (children.length) throw new Error("Move or delete child branches before deleting this branch.");
   await sql("update branches set head_commit_id = null where id = $1", [branchId]);
   await sql("delete from pending_reviews where branch_id = $1", [branchId]);
+  await sql("delete from role_proposals where role_branch_id = $1 or source_branch_id = $1", [branchId]);
   await sql("delete from commits where branch_id = $1", [branchId]);
   await sql("delete from branches where id = $1", [branchId]);
+}
+
+export async function setSyncedRoleCommit(branchId: string, commitId: string | null): Promise<void> {
+  await sql("update branches set synced_role_commit_id = $2, updated_at = now() where id = $1", [branchId, commitId]);
+}
+
+export async function reparentJobBranch(opts: {
+  branchId: string;
+  parentBranchId: string;
+}): Promise<BranchRow> {
+  const job = await getBranch(opts.branchId);
+  if (!job) throw new Error("Branch not found");
+  if (job.kind !== "job") throw new Error("Only a job branch can be reparented.");
+  const parent = await getBranch(opts.parentBranchId);
+  if (!parent) throw new Error("Parent branch not found");
+  if (parent.kind !== "master" && parent.kind !== "general") {
+    throw new Error("A job branch can parent to master or a role branch.");
+  }
+  const parentHead = await headCommit(parent.id);
+  if (!parentHead) throw new Error("Parent has no commits");
+  const synced = parent.kind === "general" ? parentHead.id : null;
+  await sql(
+    `update branches
+     set parent_branch_id = $2,
+         parent_commit_id = $3,
+         synced_role_commit_id = $4,
+         updated_at = now()
+     where id = $1`,
+    [job.id, parent.id, parentHead.id, synced],
+  );
+  const updated = await getBranch(job.id);
+  if (!updated) throw new Error("Reparent failed");
+  return updated;
 }

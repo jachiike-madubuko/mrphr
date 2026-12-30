@@ -1,5 +1,6 @@
 import { json, refuseCrossSite, requireViewer } from "@/lib/auth";
 import { applyReview, type ChangeHunk } from "@/lib/diff";
+import { maybeAutoPropose } from "@/lib/roles";
 import { sanitizeDraft } from "@/lib/sanitize";
 import {
   clearPending,
@@ -56,5 +57,6 @@ export async function POST(request: Request) {
     llmPasses: pending.llm_passes,
   });
   await clearPending(branch.id);
-  return json({ commit, critic: analysis.critic, fit: analysis.fit });
+  const proposal = await maybeAutoPropose({ branchId: branch.id, previousContent: head.content, commit });
+  return json({ commit, critic: analysis.critic, fit: analysis.fit, proposal });
 }

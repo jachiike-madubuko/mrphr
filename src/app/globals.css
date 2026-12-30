@@ -538,6 +538,7 @@ button, input, select, textarea {
   box-shadow: var(--shadow-1);
 }
 .notice.is-error { background: var(--error-bg); border-color: #f0c2bd; }
+.notice.is-warning { background: var(--warning-bg); border-color: var(--lavender-300); }
 
 .kpi-grid {
   display: grid;
@@ -762,6 +763,35 @@ button, input, select, textarea {
 @container (max-width: 520px) {
   .ats-sheet { padding: var(--space-md); }
   .diff-line { grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-xs) var(--space-sm); }
+}
+
+.conflict-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+}
+.propose-row {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+  padding: var(--space-xs) 0;
+  font-size: 0.8125rem;
+}
+.role-table-wrap { overflow-x: auto; }
+.role-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.role-table th,
+.role-table td {
+  text-align: left;
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--outline-variant);
+  vertical-align: top;
+}
+@media (max-width: 960px) {
+  .conflict-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 960px) {

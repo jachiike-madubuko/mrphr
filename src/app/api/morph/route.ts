@@ -1,6 +1,7 @@
 import { json, refuseCrossSite, requireViewer } from "@/lib/auth";
 import { morphResume } from "@/lib/morph";
 import { branchNameForJob, branchNameForRole, guessCompanyRole } from "@/lib/morph-local";
+import { resolveMorphParent } from "@/lib/roles";
 import {
   confirmedNumbersMarkdown,
   createBranch,
@@ -39,9 +40,15 @@ export async function POST(request: Request) {
   if (posting.length > 40_000) return json({ error: "Job description is too long." }, 400);
 
   const master = await masterContent();
-  const parent = body.parentBranchId ? await getBranch(body.parentBranchId) : null;
-  const parentHead = parent ? await headCommit(parent.id) : null;
-  const base = parentHead?.content ?? master;
+  let resolved;
+  try {
+    resolved = await resolveMorphParent(body.parentBranchId);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Parent branch not found" }, 404);
+  }
+  const parent = resolved.parent;
+  const parentHead = resolved.parentHead;
+  const base = resolved.base;
 
   const guessed = guessCompanyRole(posting);
   const company = (body.company ?? guessed.company).trim() || "employer";
@@ -52,7 +59,7 @@ export async function POST(request: Request) {
     name = `${name}_${Date.now().toString().slice(-4)}`;
   }
   if (!/^resume\/[a-z0-9._-]+$/.test(name) && name !== "main") {
-    return json({ error: "Branch names must look like resume/company_role_YYYYMMDD or resume/general_role." }, 400);
+    return json({ error: "Branch names must look like resume/company_role_YYYYMMDD or resume/role_name." }, 400);
   }
 
   const morphed = await morphResume({ master, base, posting, confirmedNumbers: await confirmedNumbersMarkdown() });
@@ -69,14 +76,15 @@ export async function POST(request: Request) {
       kind,
       parentId: parent?.id ?? null,
       parentCommitId: parentHead?.id ?? null,
-      company,
+      company: kind === "general" ? null : company,
       jobTitle: role,
-      jdText: posting,
-      jdUrl: body.jdUrl ?? null,
+      jdText: kind === "general" ? null : posting,
+      jdUrl: kind === "general" ? null : (body.jdUrl ?? null),
       content: base,
       message: `fork: ${name} from ${parent?.name ?? "main"}`,
       critic: analysis.critic,
       fit: analysis.fit,
+      syncedRoleCommitId: kind === "job" ? resolved.syncedRoleCommitId : null,
     });
     branchId = created.branch.id;
   }
@@ -98,5 +106,7 @@ export async function POST(request: Request) {
     pending,
     usedLlm: morphed.usedLlm,
     warning: morphed.warning,
+    parentBranchId: parent?.id ?? null,
+    baseCommitId: parentHead?.id ?? null,
   });
 }

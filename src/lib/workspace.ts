@@ -2,6 +2,7 @@ import { runCritic } from "./critic";
 import { storageMode } from "./db";
 import { buildFitReport } from "./fit";
 import { llmAvailable } from "./llm";
+import { loadRoleContext, type RoleContext } from "./roles";
 import {
   confirmedNumbersMarkdown,
   ensureSeeded,
@@ -26,6 +27,7 @@ export type WorkspaceState = {
   master: string;
   branches: BranchView[];
   pending: PendingRow | null;
+  role: RoleContext;
 };
 
 export async function loadWorkspace(activeBranchId?: string | null): Promise<WorkspaceState> {
@@ -39,12 +41,14 @@ export async function loadWorkspace(activeBranchId?: string | null): Promise<Wor
   }
   const active = activeBranchId ?? views.find((b) => b.kind !== "master")?.id ?? views[0]?.id ?? null;
   const pending = active ? await getPending(active) : null;
+  const activeView = views.find((b) => b.id === active) ?? null;
   return {
     llmAvailable: llmAvailable(),
     storageMode: storageMode(),
     master: await masterContent(),
     branches: views,
     pending,
+    role: await loadRoleContext(activeView, views),
   };
 }
 

@@ -1,6 +1,6 @@
 import { json, refuseCrossSite, requireViewer } from "@/lib/auth";
 import { branchNameForRole } from "@/lib/morph-local";
-import { createBranch, deleteBranch, ensureSeeded, getBranch, headCommit, masterContent } from "@/lib/store";
+import { createBranch, deleteBranch, ensureSeeded, getBranch, getBranchByName, headCommit, masterContent } from "@/lib/store";
 import { analyzeContent } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +19,13 @@ export async function POST(request: Request) {
     jdText?: string;
   } | null;
   if (!body?.parentBranchId) return json({ error: "parentBranchId required" }, 400);
-  const parent = await getBranch(body.parentBranchId);
-  if (!parent) return json({ error: "Parent branch not found" }, 404);
+  const requested = await getBranch(body.parentBranchId);
+  if (!requested) return json({ error: "Parent branch not found" }, 404);
+  const kind = body.kind === "job" ? "job" : "general";
+  const parent =
+    kind === "general"
+      ? ((await getBranchByName("main")) ?? requested)
+      : requested;
   const head = await headCommit(parent.id);
   if (!head) return json({ error: "Parent has no commits" }, 400);
   const role = (body.role ?? "role").trim();
@@ -31,10 +36,10 @@ export async function POST(request: Request) {
   try {
     const created = await createBranch({
       name,
-      kind: body.kind === "job" ? "job" : "general",
+      kind,
       parentId: parent.id,
       parentCommitId: head.id,
-      company: parent.company,
+      company: body.kind === "job" ? parent.company : null,
       jobTitle: role,
       jdText: body.jdText ?? parent.jd_text,
       jdUrl: parent.jd_url,
@@ -42,6 +47,7 @@ export async function POST(request: Request) {
       message: `fork: ${name} from ${parent.name}`,
       critic: analysis.critic,
       fit: analysis.fit,
+      syncedRoleCommitId: kind === "job" && parent.kind === "general" ? head.id : null,
     });
     return json(created);
   } catch (error) {
